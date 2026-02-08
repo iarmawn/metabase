@@ -214,6 +214,47 @@ describe("parameters/utils/cards", () => {
         },
       ]);
     });
+
+    it("should exclude user-context template tags", () => {
+      const tags = [
+        createMockTemplateTag({
+          type: "text",
+          id: "user_email",
+          name: "user_email",
+          "display-name": "User email",
+        }),
+        createMockTemplateTag({
+          type: "number",
+          id: "user_id",
+          name: "user_id",
+          "display-name": "User ID",
+        }),
+        createMockTemplateTag({
+          type: "text",
+          id: "user_attribute_department",
+          name: "user_attribute_department",
+          "display-name": "User department",
+        }),
+        createMockTemplateTag({
+          type: "string",
+          id: "1",
+          name: "a",
+          "display-name": "A",
+        }),
+      ];
+
+      expect(getTemplateTagParameters(tags)).toEqual([
+        {
+          default: undefined,
+          id: "1",
+          name: "A",
+          slug: "a",
+          target: ["variable", ["template-tag", "a"]],
+          type: "string/=",
+          isMultiSelect: false,
+        },
+      ]);
+    });
   });
 
   describe("remapParameterValuesToTemplateTags", () => {

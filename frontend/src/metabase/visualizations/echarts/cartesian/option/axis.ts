@@ -1,4 +1,5 @@
 import type { XAXisOption, YAXisOption } from "echarts/types/dist/shared";
+import * as d3 from "d3";
 import type { AxisBaseOptionCommon } from "echarts/types/src/coord/axisCommonTypes";
 
 import { parseNumberValue } from "metabase/lib/number";
@@ -56,7 +57,37 @@ export const getYAxisRange = (
 ) => {
   const isAutoRangeEnabled = settings["graph.y_axis.auto_range"];
   if (isAutoRangeEnabled) {
-    return axisModel.isNormalized ? NORMALIZED_RANGE : {};
+    if (axisModel.isNormalized) {
+      return NORMALIZED_RANGE;
+    }
+
+    if (
+      settings["graph.stack_sort_in_bar"] === true &&
+      settings["stackable.stack_type"] === "stacked"
+    ) {
+      const [rawMin, rawMax] = axisModel.extent;
+      const isUnpinned = !!settings["graph.y_axis.unpin_from_zero"];
+
+      let min = rawMin;
+      let max = rawMax;
+      if (!isUnpinned) {
+        if (max >= 0 && min >= 0) {
+          min = 0;
+        }
+        if (min <= 0 && max <= 0) {
+          max = 0;
+        }
+      }
+
+      const niceDomain = d3
+        .scaleLinear()
+        .domain([min, max])
+        .nice(axisModel.splitNumber)
+        .domain();
+      return { min: niceDomain[0], max: niceDomain[1] };
+    }
+
+    return {};
   }
 
   const { customMin, customMax } = getScaledMinAndMax(

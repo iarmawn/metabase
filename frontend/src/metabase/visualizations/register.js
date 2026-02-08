@@ -29,6 +29,7 @@ import { SmartScalar } from "./visualizations/SmartScalar";
 import { Table } from "./visualizations/Table/Table";
 import { Text } from "./visualizations/Text";
 import { WaterfallChart } from "./visualizations/WaterfallChart";
+import { SortedStackedBarChart } from "./visualizations/SortedStackedBarChart";
 
 // eslint-disable-next-line import/no-default-export -- deprecated usage
 export default function () {
@@ -40,6 +41,7 @@ export default function () {
   registerVisualization(LineChart);
   registerVisualization(AreaChart);
   registerVisualization(BarChart);
+  registerVisualization(SortedStackedBarChart);
   registerVisualization(WaterfallChart);
   registerVisualization(ComboChart);
   registerVisualization(RowChart);

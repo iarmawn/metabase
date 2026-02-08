@@ -18,6 +18,7 @@ export const isVirtualCardDisplayType = (
 export const cardDisplayTypes = [
   "table",
   "bar",
+  "bar_sorted_stack",
   "line",
   "pie",
   "scalar",

@@ -13,6 +13,16 @@ import type {
   TemplateTag,
 } from "metabase-types/api";
 
+export function isUserContextTemplateTag(tag: Pick<TemplateTag, "name">) {
+  const name = tag?.name;
+  return (
+    typeof name === "string" &&
+    (name === "user_email" ||
+      name === "user_id" ||
+      name.startsWith("user_attribute_"))
+  );
+}
+
 function getParameterType(tag: TemplateTag) {
   if (tag["widget-type"]) {
     return tag["widget-type"];
@@ -82,6 +92,7 @@ export function getTemplateTagParameters(
         tag.type !== "card" &&
         tag.type !== "table" &&
         tag.type !== "snippet" &&
+        !isUserContextTemplateTag(tag) &&
         ((tag.type !== "dimension" && tag.type !== "temporal-unit") ||
           tag.dimension != null ||
           (tag["widget-type"] && tag["widget-type"] !== "none")),

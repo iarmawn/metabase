@@ -63,7 +63,9 @@ export const ensureRoomForLabels = (
       return axis;
     }
     const isAxisUsedForBarChart = axisModel.seriesKeys.some((key) => {
-      return seriesOption.some((o) => o.id === key && o.type === "bar");
+      return seriesOption.some(
+        (o) => o.id === key && (o.type === "bar" || o.type === "custom"),
+      );
     });
     if (!isAxisUsedForBarChart) {
       return axis;
