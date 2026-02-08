@@ -56,6 +56,10 @@ export const getSeriesDefaultDisplay = (cardDisplay: string, index: number) => {
     return index === 0 ? "line" : "bar";
   }
 
+  if (cardDisplay === "bar_sorted_stack") {
+    return "bar";
+  }
+
   return cardDisplay;
 };
 

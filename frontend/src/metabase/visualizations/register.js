@@ -28,6 +28,7 @@ import { SmartScalar } from "./visualizations/SmartScalar";
 import Table from "./visualizations/Table/Table";
 import { Text } from "./visualizations/Text";
 import { WaterfallChart } from "./visualizations/WaterfallChart";
+import { SortedStackedBarChart } from "./visualizations/SortedStackedBarChart";
 
 export default function () {
   registerVisualization(Scalar);
@@ -38,6 +39,7 @@ export default function () {
   registerVisualization(LineChart);
   registerVisualization(AreaChart);
   registerVisualization(BarChart);
+  registerVisualization(SortedStackedBarChart);
   registerVisualization(WaterfallChart);
   registerVisualization(ComboChart);
   registerVisualization(RowChart);

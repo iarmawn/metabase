@@ -6,7 +6,10 @@ import * as Lib from "metabase-lib";
 import type Question from "metabase-lib/v1/Question";
 import type Database from "metabase-lib/v1/metadata/Database";
 import type Table from "metabase-lib/v1/metadata/Table";
-import { getTemplateTagParameter } from "metabase-lib/v1/parameters/utils/template-tags";
+import {
+  getTemplateTagParameter,
+  isUserContextTemplateTag,
+} from "metabase-lib/v1/parameters/utils/template-tags";
 import TemplateTagVariable from "metabase-lib/v1/variables/TemplateTagVariable";
 import type Variable from "metabase-lib/v1/variables/Variable";
 import type {
@@ -267,16 +270,18 @@ export default class NativeQuery {
   }
 
   variableTemplateTags(): TemplateTag[] {
-    return this.templateTags().filter((t) =>
-      [
-        "dimension",
-        "text",
-        "number",
-        "date",
-        "boolean",
-        "temporal-unit",
-      ].includes(t.type),
-    );
+    return this.templateTags()
+      .filter((t) =>
+        [
+          "dimension",
+          "text",
+          "number",
+          "date",
+          "boolean",
+          "temporal-unit",
+        ].includes(t.type),
+      )
+      .filter((t) => !isUserContextTemplateTag(t));
   }
 
   hasVariableTemplateTags(): boolean {

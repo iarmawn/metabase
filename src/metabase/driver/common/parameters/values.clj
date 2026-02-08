@@ -19,6 +19,7 @@
   {:deprecated "0.57.0"}
   (:refer-clojure :exclude [every? some mapv not-empty get-in])
   (:require
+   [metabase.api.common :as api]
    [clojure.string :as str]
    ^{:clj-kondo/ignore [:deprecated-namespace]} [metabase.driver.common.parameters :as params]
    [metabase.legacy-mbql.schema :as mbql.s]
@@ -451,13 +452,56 @@
     :else
     value))
 
+(def ^:private user-attribute-prefix
+  "Prefix for user attribute template tags, e.g. `user_attribute_department`."
+  "user_attribute_")
+
+(defn- user-context-template-tag-value
+  "If `tag` is a user-context template tag, resolve and return its value from the current authenticated user context.
+
+  Returns:
+  - The resolved scalar value (string/number/etc), or `params/no-value` if it cannot be resolved.
+  - `::not-user-context-template-tag` if this tag name is not reserved/user-context."
+  [{tag-name :name}]
+  (cond
+    (not (string? tag-name))
+    ::not-user-context-template-tag
+
+    (= tag-name "user_email")
+    (let [email (:email @api/*current-user*)]
+      (if (and (string? email) (not (str/blank? email)))
+        email
+        params/no-value))
+
+    (= tag-name "user_id")
+    (or api/*current-user-id* params/no-value)
+
+    (str/starts-with? tag-name user-attribute-prefix)
+    (let [k    (subs tag-name (count user-attribute-prefix))
+          attrs (api/current-user-attributes)
+          v    (when-not (str/blank? k)
+                 (or (get attrs k)
+                     (get attrs (keyword k))))]
+      (if (some? v)
+        v
+        params/no-value))
+
+    :else
+    ::not-user-context-template-tag))
+
 (mu/defn- value-for-tag :- ParsedParamValue
   "Given a map `tag` (a value in the `:template-tags` dictionary) return the corresponding value from the `params`
    sequence. The `value` is something that can be compiled to SQL via `->replacement-snippet-info`."
   [tag    :- ::mbql.s/TemplateTag
    params :- [:maybe [:sequential ::lib.schema.parameter/parameter]]]
   (try
-    (parse-value-for-type (:type tag) (parse-tag tag params))
+    (let [user-context-v (user-context-template-tag-value tag)]
+      ;; For user-context tags, we *always* use server-side user context, never client-supplied parameters.
+      (parse-value-for-type
+       (:type tag)
+       (if (= user-context-v ::not-user-context-template-tag)
+         (parse-tag tag params)
+         user-context-v)))
     (catch Throwable e
       (throw (ex-info (tru "Error determining value for parameter {0}: {1}"
                            (pr-str (:name tag))

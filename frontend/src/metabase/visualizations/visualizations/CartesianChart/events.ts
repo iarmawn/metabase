@@ -43,6 +43,7 @@ import type {
   SeriesModel,
   StackModel,
 } from "metabase/visualizations/echarts/cartesian/model/types";
+import { getSortedStackRangesForDatum } from "metabase/visualizations/echarts/cartesian/model/sorted-stack";
 import type { TimelineEventsModel } from "metabase/visualizations/echarts/cartesian/timeline-events/types";
 import { getMarkerColorClass } from "metabase/visualizations/echarts/tooltip";
 import type {
@@ -657,8 +658,38 @@ export const getStackedTooltipModel = (
     return acc;
   }, stackSeriesRowsBySign);
 
-  // Reverse positive rows as they appear reversed on the stacked chart to match the order
-  stackSeriesRowsBySign["+"].series.reverse();
+  const shouldSortStacksWithinBar =
+    settings["graph.stack_sort_in_bar"] === true && seriesStack.display === "bar";
+  if (shouldSortStacksWithinBar) {
+    const rowsByKey = stackSeriesRows.reduce(
+      (acc, row) => {
+        acc[row.dataKey] = row;
+        return acc;
+      },
+      {} as Record<DataKey, (typeof stackSeriesRows)[number]>,
+    );
+
+    const { positiveOrder, negativeOrder, positiveTotal, negativeTotal } =
+      getSortedStackRangesForDatum(
+        datum,
+        stackSeriesRows.map((row) => row.dataKey),
+        settings["graph.stack_sort_order"] ?? "desc",
+      );
+
+    stackSeriesRowsBySign = {
+      "+": {
+        total: positiveTotal,
+        series: positiveOrder.map((key) => rowsByKey[key]).filter(isNotNull),
+      },
+      "-": {
+        total: negativeTotal,
+        series: negativeOrder.map((key) => rowsByKey[key]).filter(isNotNull),
+      },
+    };
+  } else {
+    // Reverse positive rows as they appear reversed on the stacked chart to match the order
+    stackSeriesRowsBySign["+"].series.reverse();
+  }
 
   const formatter = (value: unknown) =>
     String(

@@ -50,6 +50,19 @@ const emptyVizConfig: Record<SupportedDisplayType, EmptyVizConfig> = {
       return t`E.g., Count of users grouped by Country`;
     },
   },
+  bar_sorted_stack: {
+    get imgSrc() {
+      return getSubpathSafeUrl(
+        "app/assets/img/empty-states/visualizations/bar.svg",
+      );
+    },
+    get primaryText() {
+      return t`Then pick a metric and a column to group by.`;
+    },
+    get secondaryText() {
+      return t`E.g., Count of users grouped by Country`;
+    },
+  },
   combo: {
     get imgSrc() {
       return getSubpathSafeUrl(

@@ -119,7 +119,11 @@ export function getDefaultMetrics(
   return defaultMetrics.slice(0, getMaxMetricsSupported(card.display));
 }
 
-export const STACKABLE_SERIES_DISPLAY_TYPES = new Set(["area", "bar"]);
+export const STACKABLE_SERIES_DISPLAY_TYPES = new Set([
+  "area",
+  "bar",
+  "bar_sorted_stack",
+]);
 
 export const isStackingValueValid = (
   settings: ComputedVisualizationSettings,
