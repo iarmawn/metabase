@@ -13,10 +13,15 @@ export const getStackModels = (
     return [];
   }
 
+  const normalizeDisplay = (display: string) =>
+    display === "bar_sorted_stack" ? "bar" : display;
+
   const seriesModelsByDisplay = _.groupBy(
     seriesModels,
     (seriesModel) =>
-      settings.series(seriesModel.legacySeriesSettingsObjectKey).display,
+      normalizeDisplay(
+        settings.series(seriesModel.legacySeriesSettingsObjectKey).display,
+      ),
   );
 
   return getObjectKeys(seriesModelsByDisplay)

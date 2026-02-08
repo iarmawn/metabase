@@ -1,4 +1,8 @@
-import type { BarSeriesOption, LineSeriesOption } from "echarts/charts";
+import type {
+  BarSeriesOption,
+  CustomSeriesOption,
+  LineSeriesOption,
+} from "echarts/charts";
 import type { CallbackDataParams } from "echarts/types/dist/shared";
 import type {
   LabelLayoutOptionCallbackParams,
@@ -36,6 +40,10 @@ import type {
   TimeSeriesXAxisModel,
   XAxisModel,
 } from "metabase/visualizations/echarts/cartesian/model/types";
+import {
+  getSortedStackRangesForDatum,
+  getSortedStackRangesForDatumWithValues,
+} from "metabase/visualizations/echarts/cartesian/model/sorted-stack";
 import type { EChartsSeriesOption } from "metabase/visualizations/echarts/cartesian/option/types";
 import type {
   ComputedVisualizationSettings,
@@ -61,6 +69,9 @@ import { getBarSeriesDataLabelKey } from "../model/util";
 import { getSeriesYAxisIndex } from "./utils";
 
 const MIN_LABEL_SPACING_PX = 40;
+
+const getSafeXAxisValue = (value: RowValue) =>
+  typeof value === "boolean" ? String(value) : value;
 
 const getBlurLabelStyle = (
   settings: ComputedVisualizationSettings,
@@ -479,9 +490,172 @@ const buildEChartsBarSeries = (
   chartWidth: number,
   labelFormatter: LabelFormatter | undefined,
   renderingContext: RenderingContext,
-): BarSeriesOption | BarSeriesOption[] => {
+  barStackSeriesKeys?: DataKey[],
+): EChartsSeriesOption | EChartsSeriesOption[] => {
   const stack = stackName ?? `bar_${seriesModel.dataKey}`;
   const isStacked = settings["stackable.stack_type"] != null;
+  const shouldSortStackWithinBar =
+    settings["graph.stack_sort_in_bar"] === true &&
+    isStacked &&
+    stackName === "bar" &&
+    barStackSeriesKeys != null &&
+    barStackSeriesKeys.length > 0;
+
+  if (shouldSortStackWithinBar) {
+    const barWidthOption = computeBarWidth(
+      xAxisModel,
+      chartMeasurements.boundaryWidth,
+      barSeriesCount,
+      true,
+      settings["graph.x_axis.scale"],
+    );
+    const numericBarWidth =
+      typeof barWidthOption === "number"
+        ? barWidthOption
+        : typeof barWidthOption === "string"
+          ? (parseFloat(barWidthOption) / 100) *
+            (chartMeasurements.boundaryWidth / Math.max(1, dataset.length))
+          : (chartMeasurements.boundaryWidth / Math.max(1, dataset.length)) *
+            CHART_STYLE.series.barWidth;
+
+    const showStackValues = settings["graph.show_stack_values"];
+    const stackSortOrder = settings["graph.stack_sort_order"] ?? "desc";
+    const shouldShowSegmentLabels =
+      settings["graph.show_values"] &&
+      settings["stackable.stack_type"] === "stacked" &&
+      (showStackValues === "series" || showStackValues === "all");
+
+    const seriesOption: CustomSeriesOption = {
+      id: seriesModel.dataKey,
+      type: "custom",
+      clip: true,
+      animationDuration: 0,
+      z: Z_INDEXES.series,
+      yAxisIndex,
+      data: dataset.map((datum) => [
+        typeof datum[X_AXIS_DATA_KEY] === "boolean"
+          ? String(datum[X_AXIS_DATA_KEY])
+          : datum[X_AXIS_DATA_KEY],
+        datum[seriesModel.dataKey],
+      ]),
+      encode: {
+        x: 0,
+        y: 1,
+      },
+      // Keep blur/emphasis similar to regular bars to preserve interactions.
+      emphasis: {
+        itemStyle: {
+          color: seriesModel.color,
+        },
+      },
+      blur: {
+        label: getBlurLabelStyle(settings, hasMultipleSeries),
+        itemStyle: {
+          opacity: CHART_STYLE.opacity.blur,
+        },
+      },
+      renderItem: (params, api) => {
+        const dataIndex = params.dataIndex;
+        if (dataIndex == null) {
+          return null;
+        }
+
+        const datum = dataset[dataIndex];
+        const rawValue = datum?.[seriesModel.dataKey];
+        if (typeof rawValue !== "number" || !Number.isFinite(rawValue)) {
+          return null;
+        }
+
+        const originalIndex =
+          (datum[INDEX_KEY] as number | undefined) ?? dataIndex;
+        const originalDatum = originalDataset[originalIndex] ?? datum;
+
+        // Compute ranges for all series in the stack for this datum, then pick ours.
+        // Sort by original values, size by transformed values.
+        const { rangesByDataKey } = getSortedStackRangesForDatumWithValues(
+          originalDatum,
+          datum,
+          barStackSeriesKeys,
+          stackSortOrder,
+        );
+        const range = rangesByDataKey[seriesModel.dataKey];
+        if (!range) {
+          return null;
+        }
+
+        const xValue = getSafeXAxisValue(datum[X_AXIS_DATA_KEY]);
+        const startCoord = api.coord([xValue as any, range.start]);
+        const endCoord = api.coord([xValue as any, range.end]);
+
+        const rectHeight = Math.abs(startCoord[1] - endCoord[1]);
+        if (rectHeight === 0) {
+          return null;
+        }
+
+        const height = Math.max(rectHeight, 1);
+        const y = Math.min(startCoord[1], endCoord[1]);
+
+        const rect = {
+          type: "rect" as const,
+          shape: {
+            x: endCoord[0] - numericBarWidth / 2,
+            y,
+            width: numericBarWidth,
+            height,
+          },
+          style: {
+            fill: seriesModel.color,
+          },
+        };
+
+        if (!shouldShowSegmentLabels || !labelFormatter) {
+          return rect;
+        }
+
+        const labelValue = originalDatum[seriesModel.dataKey];
+        if (typeof labelValue !== "number") {
+          return rect;
+        }
+
+        const labelText = labelFormatter(labelValue);
+        if (!labelText) {
+          return rect;
+        }
+
+        const hasRoomForLabel =
+          height >= CHART_STYLE.seriesLabels.size + CHART_STYLE.seriesLabels.stackedPadding * 2;
+        if (!hasRoomForLabel) {
+          return rect;
+        }
+
+        const label = {
+          type: "text" as const,
+          silent: true,
+          x: endCoord[0],
+          y: y + height / 2,
+          style: {
+            text: labelText,
+            align: "center",
+            verticalAlign: "middle",
+            fontFamily: renderingContext.fontFamily,
+            fontWeight: CHART_STYLE.seriesLabels.weight,
+            fontSize: CHART_STYLE.seriesLabels.size,
+            fill: getTextColorForBackground(
+              seriesModel.color,
+              renderingContext.getColor,
+            ),
+          },
+        };
+
+        return {
+          type: "group" as const,
+          children: [rect, label],
+        };
+      },
+    };
+
+    return seriesOption as EChartsSeriesOption;
+  }
 
   const seriesOption: BarSeriesOption = {
     id: seriesModel.dataKey,
@@ -924,6 +1098,12 @@ export const buildEChartsSeries = (
   ).length;
 
   const hasMultipleSeries = chartModel.seriesModels.length > 1;
+  const barStackSeriesKeys =
+    chartModel.stackModels.find((stackModel) => stackModel.display === "bar")
+      ?.seriesKeys ?? [];
+  const visibleBarStackSeriesKeys = barStackSeriesKeys.filter((dataKey) =>
+    chartModel.seriesModels.some((s) => s.dataKey === dataKey && s.visible),
+  );
 
   const series = chartModel.seriesModels
     .filter((seriesModel) => seriesModel.visible)
@@ -970,11 +1150,96 @@ export const buildEChartsSeries = (
             chartWidth,
             chartModel.seriesLabelsFormatters?.[seriesModel.dataKey],
             renderingContext,
+            visibleBarStackSeriesKeys,
           );
       }
     })
     .flat()
     .filter(isNotNull);
+
+  const shouldShowSortedStackTotals =
+    settings["graph.stack_sort_in_bar"] === true &&
+    settings["stackable.stack_type"] === "stacked" &&
+    settings["graph.show_values"] &&
+    (settings["graph.show_stack_values"] === "total" ||
+      settings["graph.show_stack_values"] === "all");
+
+  if (shouldShowSortedStackTotals && visibleBarStackSeriesKeys.length > 0) {
+    const totalsFormatter = chartModel.stackedLabelsFormatters?.bar;
+    if (totalsFormatter) {
+      const totalsSeries: CustomSeriesOption = {
+        id: `${X_AXIS_DATA_KEY}_sorted_stack_totals`,
+        type: "custom",
+        silent: true,
+        z: Z_INDEXES.dataLabels,
+        data: chartModel.transformedDataset.map((datum) => [
+          getSafeXAxisValue(datum[X_AXIS_DATA_KEY]),
+        ]),
+        encode: { x: 0 },
+        renderItem: (params, api) => {
+          const dataIndex = params.dataIndex;
+          if (dataIndex == null) {
+            return null;
+          }
+
+          const datum = chartModel.transformedDataset[dataIndex];
+    const { positiveTotal, negativeTotal } = getSortedStackRangesForDatum(
+          datum,
+          visibleBarStackSeriesKeys,
+          settings["graph.stack_sort_order"] ?? "desc",
+        );
+
+          const xValue = getSafeXAxisValue(datum[X_AXIS_DATA_KEY]);
+          const children = [];
+
+          const addTotalLabel = (value: number, direction: "top" | "bottom") => {
+            if (!Number.isFinite(value)) {
+              return;
+            }
+            const [xCoord, yCoord] = api.coord([xValue as any, value]);
+            const formatted = totalsFormatter(
+              chartModel.yAxisScaleTransforms.fromEChartsAxisValue(value),
+            );
+            if (!formatted) {
+              return;
+            }
+            children.push({
+              type: "text" as const,
+              silent: true,
+              x: xCoord,
+              y:
+                direction === "top"
+                  ? yCoord - CHART_STYLE.seriesLabels.offset
+                  : yCoord + CHART_STYLE.seriesLabels.offset,
+              style: {
+                text: formatted,
+                align: "center",
+                verticalAlign: direction === "top" ? "bottom" : "top",
+                fontFamily: renderingContext.fontFamily,
+                fontWeight: CHART_STYLE.seriesLabels.weight,
+                fontSize: CHART_STYLE.seriesLabels.size,
+                fill: renderingContext.getColor("text-primary"),
+              },
+            });
+          };
+
+          if (positiveTotal !== 0) {
+            addTotalLabel(positiveTotal, "top");
+          }
+          if (negativeTotal !== 0) {
+            addTotalLabel(negativeTotal, "bottom");
+          }
+
+          if (children.length === 0) {
+            return null;
+          }
+
+          return { type: "group" as const, children };
+        },
+      };
+      series.push(totalsSeries as unknown as EChartsSeriesOption);
+    }
+  }
 
   const hasStackedSeriesTotalLabels =
     settings["graph.show_values"] &&
@@ -982,13 +1247,17 @@ export const buildEChartsSeries = (
     (settings["graph.show_stack_values"] === "total" ||
       settings["graph.show_stack_values"] === "all");
   if (hasStackedSeriesTotalLabels) {
+    const barAndLineSeries = series.filter(
+      (s): s is BarSeriesOption | LineSeriesOption =>
+        s.type === "bar" || s.type === "line",
+    );
     series.push(
       ...getStackTotalsSeries(
         chartModel,
         chartModel.yAxisScaleTransforms,
         settings,
         chartWidth,
-        series,
+        barAndLineSeries,
         renderingContext,
       ),
     );

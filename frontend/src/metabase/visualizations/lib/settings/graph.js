@@ -434,7 +434,7 @@ export const GRAPH_DISPLAY_VALUES_SETTINGS = {
       }
 
       const areAllBars = getSeriesDisplays(series, vizSettings).every(
-        (display) => display === "bar",
+        (display) => display === "bar" || display === "bar_sorted_stack",
       );
       if (areAllBars && vizSettings["graph.show_stack_values"] === "series") {
         return true;
@@ -478,7 +478,7 @@ export const GRAPH_DISPLAY_VALUES_SETTINGS = {
     widget: "segmentedControl",
     getHidden: (series, vizSettings) => {
       const hasBars = getSeriesDisplays(series, vizSettings).some(
-        (display) => display === "bar",
+        (display) => display === "bar" || display === "bar_sorted_stack",
       );
       return (
         vizSettings["stackable.stack_type"] !== "stacked" ||
@@ -516,6 +516,39 @@ export const GRAPH_DISPLAY_VALUES_SETTINGS = {
     },
     getDefault: (_series, settings) => getDefaultShowStackValues(settings),
     readDependencies: ["graph.show_values", "stackable.stack_type"],
+  },
+  "graph.stack_sort_order": {
+    get section() {
+      return t`Display`;
+    },
+    get title() {
+      return t`Stack sort order`;
+    },
+    widget: "segmentedControl",
+    getHidden: (_series, vizSettings) => {
+      return (
+        vizSettings["stackable.stack_type"] !== "stacked" ||
+        vizSettings["graph.stack_sort_in_bar"] !== true
+      );
+    },
+    props: {
+      options: [
+        {
+          get name() {
+            return t`Descending`;
+          },
+          value: "desc",
+        },
+        {
+          get name() {
+            return t`Ascending`;
+          },
+          value: "asc",
+        },
+      ],
+    },
+    getDefault: () => "desc",
+    readDependencies: ["stackable.stack_type", "graph.stack_sort_in_bar"],
   },
   "graph.label_value_formatting": {
     get section() {

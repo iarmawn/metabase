@@ -4,6 +4,7 @@
   (:require
    [clojure.string :as str]
    [clojure.test :refer :all]
+   [metabase.api.common :as api]
    [metabase.driver :as driver]
    [metabase.legacy-mbql.normalize :as mbql.normalize]
    [metabase.lib.core :as lib]
@@ -51,6 +52,65 @@
               :native     {:query         "SELECT * FROM venues WHERE price = {{price}};"
                            :template-tags {"price" {:name "price", :display-name "Price", :type :number}}}
               :parameters [{:type "category", :target [:variable [:template-tag "price"]], :value "1"}]})))))
+
+(deftest ^:parallel user-context-template-tags-test
+  (testing "user-context template tags resolve server-side and cannot be overridden by request parameters"
+    (let [query {:database   (meta/id)
+                 :type       :native
+                 :native     {:query         "SELECT * FROM categories WHERE name = {{user_email}};"
+                              :template-tags {"user_email" {:name "user_email"
+                                                            :display-name "User email"
+                                                            :type :text}}}
+                 ;; Client tries to override the value — must be ignored.
+                 :parameters [{:type "category"
+                               :target [:variable [:template-tag "user_email"]]
+                               :value "evil@example.com"}]}]
+      (is (=? {:type   :native
+               :native {:query "SELECT * FROM categories WHERE name = ?;"
+                        :params ["real@example.com"]}}
+              (binding [api/*current-user-id* 123
+                        api/*current-user*    (delay {:email "real@example.com"
+                                                      :attributes {"department" "Sales"}})]
+                (substitute-params query))))))
+
+  (testing "user_attribute_<key> resolves from current-user attributes"
+    (is (=? {:type   :native
+             :native {:query "SELECT {{user_attribute_department}} AS dept;"
+                      :params ["Sales"]}}
+            (binding [api/*current-user-id* 123
+                      api/*current-user*    (delay {:email "real@example.com"
+                                                    :attributes {"department" "Sales"}})]
+              (substitute-params
+               {:database (meta/id)
+                :type     :native
+                :native   {:query         "SELECT {{user_attribute_department}} AS dept;"
+                           :template-tags {"user_attribute_department" {:name "user_attribute_department"
+                                                                        :display-name "User department"
+                                                                        :type :text}}}})))))
+
+  (testing "missing current user behaves like missing required param (but optional blocks drop cleanly)"
+    (testing "outside optional block -> error"
+      (is (thrown-with-msg?
+           clojure.lang.ExceptionInfo
+           #"missing required parameters"
+           (substitute-params
+            {:database (meta/id)
+             :type     :native
+             :native   {:query         "SELECT * FROM categories WHERE name = {{user_email}};"
+                        :template-tags {"user_email" {:name "user_email"
+                                                      :display-name "User email"
+                                                      :type :text}}}}))))
+    (testing "inside optional block -> clause removed"
+      (is (=? {:type   :native
+               :native {:query "SELECT * FROM categories WHERE 1 = 1"
+                        :params []}}
+              (substitute-params
+               {:database (meta/id)
+                :type     :native
+                :native   {:query         "SELECT * FROM categories WHERE 1 = 1 [[AND name = {{user_email}}]]"
+                           :template-tags {"user_email" {:name "user_email"
+                                                         :display-name "User email"
+                                                         :type :text}}}}))))))
 
 (deftest ^:parallel expand-mbql-source-query-params-test
   (testing "can we expand MBQL params in a source query?"

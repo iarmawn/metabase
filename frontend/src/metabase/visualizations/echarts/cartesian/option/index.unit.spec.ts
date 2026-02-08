@@ -141,4 +141,56 @@ describe("ensureRoomForLabels", () => {
     expect(axes.xAxis).toBe(originalAxes.xAxis);
     expect(axes.yAxis.map(getBoundaryGap)).toEqual([[0.026, 0]]);
   });
+
+  it("adds a lower boundaryGap when negative values exist and bars are rendered as custom series", () => {
+    seriesFn.mockReturnValue({ display: "bar" });
+    const stackedSettings = createMockVisualizationSettings({
+      ...mockSettings,
+      "stackable.stack_type": "stacked",
+      "graph.stack_sort_in_bar": true,
+      series: seriesFn,
+    });
+
+    const chartModel = getCartesianChartModel(
+      [mockSeriesWithNegative],
+      stackedSettings,
+      hiddenSeries,
+      mockRenderingContext,
+    );
+
+    const chartMeasurements = getChartMeasurements(
+      chartModel,
+      stackedSettings,
+      hasTimelineEvents,
+      chartWidth,
+      chartHeight,
+      mockRenderingContext,
+    );
+
+    const axes = buildAxes(
+      chartModel,
+      chartWidth,
+      chartMeasurements,
+      stackedSettings,
+      hasTimelineEvents,
+      mockRenderingContext,
+    );
+
+    const dataSeriesOptions = buildEChartsSeries(
+      chartModel,
+      stackedSettings,
+      chartWidth,
+      chartMeasurements,
+      mockRenderingContext,
+    );
+
+    const ensuredAxes = ensureRoomForLabels(
+      axes,
+      chartModel,
+      chartMeasurements,
+      dataSeriesOptions,
+    );
+
+    expect(ensuredAxes.yAxis.map(getBoundaryGap)).toEqual([[0.026, 0]]);
+  });
 });
